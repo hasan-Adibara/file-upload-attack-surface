@@ -1,0 +1,26 @@
+# Lab for file-upload-attack-surface. One Apache/PHP container with a
+# deliberately weak upload endpoint (extension blacklist only, no disposition
+# fix), storing into /uploads and echoing the stored path. Isolated compose
+# network; nothing here should ever face the internet.
+#
+# One-shot setup (from this directory):
+#   docker compose up -d
+#   docker compose exec upload-app bash -c "mkdir -p /var/www/html/uploads && chmod 777 /var/www/html/uploads"
+#   docker compose exec upload-app bash -c "cat > /var/www/html/upload.php <<'EOF'
+#   <?php
+#   // VULNERABLE BY DESIGN -- blacklist a single extension, trust the client name.
+#   $ext = strtolower(pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION));
+#   if ($ext === 'php') { die('rejected'); }
+#   $dst = 'uploads/' . basename($_FILES['file']['name']);
+#   move_uploaded_file($_FILES['file']['tmp_name'], $dst);
+#   echo '/' . $dst;
+#   EOF"
+#   python ../v5-poc/file-upload-attack-surface-poc.py
+# Teardown: docker compose down -v
+
+services:
+  upload-app:
+    image: php:8.2-apache
+    ports:
+      - "8081:80"
+    restart: "no"
