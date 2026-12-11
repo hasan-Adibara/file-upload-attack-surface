@@ -4,7 +4,7 @@
 
 ## The trust handoff
 
-The model that organizes this whole surface is what I call the trust handoff: an uploaded file passes through a fixed sequence of trust decisions -- name acceptance, storage placement, content-type assignment, serving disposition, processing interpretation -- and at every handoff, the implementation either re-establishes trust from scratch or inherits whatever the previous stage believed. Vulnerabilities are inherited beliefs. The storage layer that trusts the PUT header's content type inherited the attacker's belief; the serving layer that trusts the stored extension inherited the validation layer's opinion. The model earns its keep in two directions. As an audit method, it converts "is upload secure?" -- an unanswerable question -- into a checklist of handoffs, each with a specific question: who set this name, who set this type, who chose inline versus attachment, who parses these bytes, and with what privileges. On most engagements, walking the handoffs takes under two hours and finds something at the third or fourth decision, because teams harden the first one (the form's extension check) and inherit trust everywhere after. As a defense architecture, it dictates where controls belong: each handoff should re-derive its facts from data the attacker does not control -- server-generated names, server-fixed content types, server-chosen dispositions, sandboxed parsers -- so that no stage ever inherits an attacker's assertion. The failed upload features I test are almost never missing a control; they are missing a re-derivation. Follow the bytes; at each handoff, ask who is voting; count how many of the votes belong to the attacker.
+The model that organizes this surface is the trust handoff: an uploaded file passes through a fixed sequence of trust decisions -- name acceptance, storage placement, content-type assignment, serving disposition, processing interpretation -- and at each handoff the implementation either re-establishes trust or inherits whatever the previous stage believed. Vulnerabilities are inherited beliefs: the storage layer trusting the PUT header's content type inherited the attacker's belief; the serving layer trusting the stored extension inherited the validation layer's opinion. As an audit method it converts "is upload secure?" into a checklist -- who set this name, who set this type, who chose inline versus attachment, who parses these bytes -- and teams harden the first handoff while inheriting trust everywhere after, which is why the short walk still finds something. As a defense architecture it says each handoff should re-derive its facts from data the attacker does not control. Follow the bytes; at each handoff, count how many of the votes belong to the attacker.
 
 ## The name is the first decision, and it is usually made in the wrong place
 
@@ -52,7 +52,7 @@ Archive uploads (ZIP import features, bulk migration tools, backup restore) are 
 
 ## The operator decision path through an upload feature
 
-The forks arrive fast, and the wrong turns are the same ones every generation of testers makes. Fork one: start with the webshell or the serving headers? The tempting option is the webshell -- it is the headline outcome, and "can I get code execution" feels like the real question. Wrong turn: the shell attempt spends your loudest probe first (extension-variant uploads trip every WAF rule in the book), and in modern stacks the shell rarely lands anyway -- while the serving-header check is silent, two requests, and finds the stored-XSS chain that actually pays on most estates. Serving headers first, execution second. Fork two: the extension check rejects `.php` -- try variants against the live endpoint? The tempting option is the full bypass table, uploaded one variant at a time. Wrong turn: each rejected variant is a log entry and many stacks alert on repeated upload attempts with executable extensions; the bypass table is a lab exercise, and on the live target the productive move is testing what the validation layer *cannot* see -- polyglots and format-legal payloads that carry no suspicious extension at all. Fork three: processing exists (thumbnails, previews) -- hit it with the XXE document now? The tempting option is yes, because processing is the deep surface. Wrong turn if the processing is synchronous on upload: the XXE payload fires an outbound request from the client's network at the moment of upload. The right sequence is agreeing the OOB domain with the client first, then uploading once, then reading the callback. The unifying rule across the forks: upload testing spends artifacts (files persist in storage, in caches, in moderation queues) and network events, so every probe should be pre-sized, staged, and reconciled at close.
+The forks arrive fast, and the wrong turns are the same ones every generation of testers makes. Fork one: webshell or serving headers? The tempting option is the webshell, but that attempt spends your loudest probe first -- extension-variant uploads trip every WAF rule -- and in modern stacks the shell rarely lands anyway, while the serving-header check is silent, two requests, and finds the stored-XSS chain that actually pays. Fork two: the extension check rejects `.php` -- try variants against the live endpoint? Each rejected variant is a log entry and many stacks alert on repeated executable-extension uploads; on the live target the productive move is testing what the validation layer cannot see -- polyglots and format-legal payloads with no suspicious extension at all. Fork three: hit the thumbnail/preview processor with the XXE document now? If processing is synchronous on upload, the payload fires an outbound request from the client's network the moment of upload; agree the OOB domain first, upload once, read the callback. The unifying rule: upload testing spends artifacts and network events, so every probe is pre-sized, staged, and reconciled at close.
 
 ## Cost accounting: what upload testing leaves behind
 
@@ -60,7 +60,7 @@ Upload testing is unique among web disciplines in that every probe leaves a pers
 
 ## Failure modes and how they announce themselves
 
-Failure one: the upload returns 200 but the file is not served at any predictable URL. Wrong recovery: declare the attack surface dead. Right recovery: find the serving path -- it is frequently a pre-signed URL, a CDN with a delay, or a private object fetched through a download endpoint that applies its own content-type logic (and the download endpoint is a separate handoff with its own votes). Failure two: the extension check reflects a whitelist, the polyglots process cleanly, nothing executes -- and the tester logs "well hardened." The missed question is disposition at the download path: an `attachment` header on one route and an inline render on a preview route is two serving layers, and the preview is statistically the one that forgot. Wrong recovery: trust the first route's headers. Right recovery: enumerate every route that can return the stored object -- download, preview, thumbnail, share link -- and check each one's handoff separately. Failure three: the extraction test reports success but writes nothing outside the destination, and the traversal seems dead -- until the client mentions the worker runs as a container user with no write access above the destination. The control that passed was an accident of filesystem permissions, and it evaporates under a rebuild or a user change; the finding downgrades from critical to conditional, and the report says exactly that. Failure four, the embarrassing one: the tester's own XSS payload gets fetched by a real user before cleanup, and the client reports a "security incident" caused by the assessment. Right recovery: the pre-agreed cleanup procedure, immediate deletion, and an honest line in the report -- which is why every upload engagement plan names who deletes what, when, before the first file goes up.
+Failure one: the upload returns 200 but the file is not served at any predictable URL. Wrong recovery: declare the attack surface dead. Right recovery: find the serving path -- a pre-signed URL, a CDN with a delay, or a private object fetched through a download endpoint that applies its own content-type logic. Failure two: the extension check is a whitelist, the polyglots process cleanly, nothing executes, and the tester logs "well hardened." The missed question is disposition at the download path: an `attachment` header on one route and an inline render on a preview route is two serving layers, and the preview is statistically the one that forgot. Enumerate every route that can return the stored object -- download, preview, thumbnail, share link -- and check each handoff separately. Failure three: the extraction test writes nothing because the worker has no write access above the destination; the control that passed was an accident of filesystem permissions, and it evaporates under a rebuild. Failure four: the tester's own XSS payload gets fetched by a real user before cleanup. Right recovery: the pre-agreed cleanup procedure, immediate deletion, and an honest line in the report -- every upload plan names who deletes what, when, before the first file goes up.
 
 ## Defender telemetry: what remains observable when an upload succeeds
 
@@ -103,6 +103,39 @@ False-positive budget: users occasionally store HTML-ish files in generic bucket
 Three adjacent surfaces this topic implies. Resumable upload protocols (tus, S3 multipart): a file that exists in parts exists in no scanner's model, and the assembly step is a trust handoff of its own. "Import from URL" features: SSRF wearing an upload's clothes, inheriting none of the upload defenses. And the consumers: inventory every service that reads stored files -- thumbnailers, DLP, SIEM attachment preview, backup indexing -- and treat each as a serving layer with its own disposition decision. The forgotten consumer is where the next finding lives.
 
 Never ask "is this upload safe" -- ask where the bytes will be interpreted, by whom, and with what origin.
+
+## Proof of concept
+
+v5-poc/file-upload-attack-surface-poc.py is an upload-probe harness for a lab you own. Six inert probes -- SVG with a script tag, double extension, case flip, null byte, GIF/PHP polyglot, dot truncation -- each tagged with a random marker, uploaded, then fetched back to read the serving route's Content-Type and Content-Disposition: the serving handoff decides execution, not the upload check.
+
+```python
+def main():
+    print("marker: %s" % MARKER)
+    print("%-12s %-18s %-34s %s" % ("PROBE", "UPLOAD", "SERVED-AS", "VERDICT"))
+    for name, fname, ctype, body in build_probes():
+        status, text = upload(fname, ctype, body)
+        up = "HTTP %d" % status
+        # The lab echoes the stored path; on real targets fall back to guessing.
+        path = next((t for t in text.split() if t.startswith("/uploads/")), None)
+        verdict = "REJECTED"
+        detail = "no path returned"
+        if path:
+            st, hdrs, body2 = fetch(path)
+            ct = hdrs.get("Content-Type", "?")
+            disp = hdrs.get("Content-Disposition", "none")
+            detail = "%s disp=%s" % (ct, disp[:10])
+            if "text/html" in ct and MARKER in body2:
+                verdict = "XSS-RENDER"
+            elif "EXEC-" in body2:
+                verdict = "EXEC"
+            elif st == 200:
+                verdict = "STORED-ONLY"
+        print("%-12s %-18s %-34s %s" % (name, up, detail, verdict))
+```
+
+## The lab
+
+v5-lab/file-upload-attack-surface-lab.yml is the target: Apache/PHP with a weak upload endpoint storing into /uploads. Setup commands sit in the compose header; clone to first probe under five minutes.
 
 ---
 
