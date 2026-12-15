@@ -141,3 +141,14 @@ v5-lab/file-upload-attack-surface-lab.yml is the target: Apache/PHP with a weak 
 
 
 **Hasan Adibara** -- Pentest Team Lead (MTN Irancell), Red Team Operations, Web & Network Penetration Testing. PTES / OWASP / MITRE ATT&CK.
+
+## The senior layer
+
+### Where it breaks at scale
+The upload endpoint is usually hardened; the *pipeline around it* is not. Files get resized, converted, virus-scanned, OCR'd, and shipped to a data lake — each processor is a second parser running your payload with privileges the web tier does not have. The senior failure is testing only whether `shell.aspx` survives the filter.
+
+### The advanced variant
+Three advanced lines: polyglot payloads engineered for the processor, not the filter (a DOCX with XXE that fires at the OCR service, an SVG whose `<script>` survives the thumbnailer); archive-based delivery where the extract path is the real sink; and storage-layer attacks — content-type confusion at the CDN, direct bucket PUT when the presigned URL over-grants. Prove the impact at the processor: an ImageMagick RCE in the resize worker outranks any reflected XSS in the app itself.
+
+### The hand-off
+Processor-XXE detail is in `xxe-exploitation-notes`; bucket over-grants continue in `storage-bucket-audit-method`; SVG delivery extends `dom-xss-research-notes`.
